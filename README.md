@@ -4,6 +4,8 @@
 [![MoRSwitch — Lemon Squeezy Shutdown (March 31, 2027) Switchboard & Emergency Migration Kit](./docs/preview.png)](https://morswitch.netlify.app)
 
 > **Live Switchboard & 100% Local CSV Auditor:** [morswitch.netlify.app](https://morswitch.netlify.app) · **Hard Shutdown:** March 31, 2027 · **Also Facing Jan 1 Cliffs?** See [SB122Ready](https://sb122ready.netlify.app) & [ShopCliff](https://shopcliff.netlify.app)
+
+> **Technical Deep Dive:** [Lemon Squeezy Shutdown March 31, 2027: 37-Country Stripe Blocks & PayPal Churn Audit (DEV.to)](https://dev.to/spleyapp/lemon-squeezy-shuts-down-march-31-2027-auditing-stripe-managed-payments-country-blocks-paypal-37d4) · **All 9 Live Spley Tools & Kit Previews:** [spleyapp.github.io](https://spleyapp.github.io/)
 <!-- SPLEY-HERO-END -->
 
 **Zero-dependency CLI to audit your Lemon Squeezy export before the March 31, 2027 hard shutdown.**
