@@ -1,9 +1,149 @@
+import fs from "node:fs";
+import path from "node:path";
+
 /**
- * Zero-dependency Lemon Squeezy CSV Export Analyzer
+ * Zero-dependency Lemon Squeezy CSV Export & License-Key Migration Risk Analyzer (v1.1.0)
  * Computes active MRR/ARR, at-risk PayPal MRR (dropped by Stripe Managed Payments),
  * cards expiring within 90 days, Stripe Managed Payments 37-country eligibility,
+ * license-key migration hardening risks (hardcoded endpoints, disabled/expired export trap,
+ * shipped-binary grace/fail-open policy, key-string preservation),
  * and net-margin fee comparisons across Polar, Creem, Dodo, Paddle, Stripe MP & Gumroad.
  */
+
+export const LS_LICENSE_ENDPOINT_RE =
+  /(?:https?:\/\/)?api\.lemonsqueezy\.com\/v1\/licenses(?:\/(?:activate|validate|deactivate))?/gi;
+
+const CODE_SCAN_EXT = /\.(js|mjs|cjs|ts|tsx|jsx|php|py|go|rs|rb|swift|cs|java|kt|json|env|toml|ya?ml)$/i;
+const CODE_IGNORE_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "vendor", "target"]);
+
+export function scanCodeForLicenseEndpoints(dirPath, { maxFiles = 400 } = {}) {
+  const hits = [];
+  if (!dirPath || !fs.existsSync(dirPath)) return { scannedFiles: 0, hits };
+
+  let scannedFiles = 0;
+  function walk(cur) {
+    if (scannedFiles >= maxFiles) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(cur, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (scannedFiles >= maxFiles) break;
+      if (CODE_IGNORE_DIRS.has(entry.name)) continue;
+      const full = path.join(cur, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (CODE_SCAN_EXT.test(entry.name)) {
+        scannedFiles++;
+        try {
+          if (fs.statSync(full).size > 300_000) continue;
+          const lines = fs.readFileSync(full, "utf8").split("\n");
+          for (let i = 0; i < lines.length; i++) {
+            const matches = lines[i].match(LS_LICENSE_ENDPOINT_RE);
+            if (matches) {
+              hits.push({
+                file: path.relative(dirPath, full),
+                line: i + 1,
+                matches: [...new Set(matches)],
+                snippet: lines[i].trim().slice(0, 140)
+              });
+            }
+          }
+        } catch {
+          // ignore unreadable files
+        }
+      }
+    }
+  }
+  walk(dirPath);
+  return { scannedFiles, hits };
+}
+
+export function buildLicenseKeyMigrationRisks({
+  needsLicenses = false,
+  activeLicenseRowCount = 0,
+  disabledOrExpiredLicenseRowsCount = 0,
+  scanCodeDir = "",
+  hasShippedBinaries = false
+} = {}) {
+  const codeScan = scanCodeDir ? scanCodeForLicenseEndpoints(scanCodeDir) : { scannedFiles: 0, hits: [] };
+  const applicable = Boolean(needsLicenses || activeLicenseRowCount > 0 || codeScan.hits.length > 0 || hasShippedBinaries);
+  if (!applicable) {
+    return {
+      applicable: false,
+      severity: "NONE",
+      hardcodedEndpointHits: [],
+      scannedFiles: codeScan.scannedFiles,
+      disabledOrExpiredLicenseRowsCount,
+      checks: []
+    };
+  }
+
+  const checks = [];
+
+  if (codeScan.hits.length > 0) {
+    checks.push({
+      id: "hardcoded_ls_license_endpoint",
+      severity: "CRITICAL",
+      title: `Hardcoded api.lemonsqueezy.com/v1/licenses/* endpoint found (${codeScan.hits.length} hit${codeScan.hits.length === 1 ? "" : "s"})`,
+      remediation:
+        "Ship a client/plugin update routing through a domain YOU control (e.g. https://licenses.yourdomain.com/v1/licenses/*) well before March 31, 2027."
+    });
+  } else {
+    checks.push({
+      id: "shipped_binary_endpoint_window",
+      severity: hasShippedBinaries ? "CRITICAL" : "HIGH",
+      title: "Audit desktop apps, CLIs & WordPress plugins for hardcoded api.lemonsqueezy.com/v1/licenses/* calls",
+      remediation:
+        "Run `ls-migrate-check --scan-code=./path/to/app` and ship an update pointing at your own proxy domain before March 31, 2027."
+    });
+  }
+
+  if (disabledOrExpiredLicenseRowsCount === 0) {
+    checks.push({
+      id: "disabled_expired_key_export_trap",
+      severity: "HIGH",
+      title: "No disabled/expired license key rows detected in export (Revocation Leak Trap)",
+      remediation:
+        "Export disabled & expired keys alongside active keys from Lemon Squeezy and import them as explicitly revoked so refunded/chargeback keys cannot regain access."
+    });
+  }
+
+  checks.push({
+    id: "shipped_binary_fail_open_policy",
+    severity: "HIGH",
+    title: "Define explicit offline grace-window / fail-open policy for un-updated binaries",
+    remediation:
+      "Add a 14–30 day cached validation grace window or non-blocking fail-open fallback on 410/DNS errors for already-activated seats instead of hard-locking paying customers."
+  });
+
+  checks.push({
+    id: "preserve_existing_key_strings",
+    severity: "MEDIUM",
+    title: "Preserve existing customer license key strings verbatim",
+    remediation:
+      "Import existing Lemon Squeezy key strings verbatim into your new license backend (self-hosted drop-in /v1/licenses/*, Keyharbor, Keygen, Keyfern, Polar, Creem, or Dodo) so customers never re-paste new keys."
+  });
+
+  const severity = checks.some((c) => c.severity === "CRITICAL")
+    ? "CRITICAL"
+    : checks.some((c) => c.severity === "HIGH")
+      ? "HIGH"
+      : "MEDIUM";
+
+  return {
+    applicable: true,
+    severity,
+    scannedFiles: codeScan.scannedFiles,
+    hardcodedEndpointHits: codeScan.hits.slice(0, 25),
+    activeLicenseRowCount,
+    disabledOrExpiredLicenseRowsCount,
+    checks,
+    communityCredit: "Hardening checks informed by DEV.to community discussion (Arthur / Keyharbor)."
+  };
+}
 
 export const STRIPE_MANAGED_PAYMENTS_COUNTRIES = new Set([
   // North America (2)
@@ -367,6 +507,7 @@ export function analyzeLemonSqueezyCsv(csvText, options = {}) {
   const blockedCountryCustomerRows = [];
   const affiliateRows = [];
   const licenseKeyRows = [];
+  let disabledOrExpiredLicenseRowsCount = 0;
 
   let totalActiveMrr = 0;
   let paypalAtRiskMrr = 0;
@@ -412,6 +553,12 @@ export function analyzeLemonSqueezyCsv(csvText, options = {}) {
     };
 
     if (!active) {
+      if (hasLicense) {
+        const st = String(row.status || "").toLowerCase().trim();
+        if (["disabled", "expired", "cancelled", "canceled", "revoked", "refunded"].includes(st)) {
+          disabledOrExpiredLicenseRowsCount++;
+        }
+      }
       inactiveRows.push(enriched);
       continue;
     }
@@ -468,6 +615,14 @@ export function analyzeLemonSqueezyCsv(csvText, options = {}) {
     needsDigitalFiles
   });
 
+  const license_key_migration_risks = buildLicenseKeyMigrationRisks({
+    needsLicenses,
+    activeLicenseRowCount: licenseKeyRows.length,
+    disabledOrExpiredLicenseRowsCount,
+    scanCodeDir: options.scanCodeDir || "",
+    hasShippedBinaries: Boolean(options.hasShippedBinaries)
+  });
+
   // Sort high-LTV PayPal accounts first
   paypalRows.sort((a, b) => b.mrrUsd - a.mrrUsd);
 
@@ -500,6 +655,7 @@ export function analyzeLemonSqueezyCsv(csvText, options = {}) {
       internationalBuyerSharePct: round2(intlPct * 100)
     },
     morComparison,
+    license_key_migration_risks,
     topAtRiskPayPalAccounts: paypalRows.slice(0, 10),
     expiringCardAccounts: expiringCardRows,
     blockedCountryAccounts: blockedCountryCustomerRows
@@ -544,6 +700,22 @@ export function formatMarkdownReport(report, options = {}) {
     lines.push(
       `| ${p.name} | ${p.eligible ? "Yes" : "NO"} | ${feeStr} | ${saveStr} | ${p.nativeLicenses ? "Yes" : "No"} | ${p.nativeAffiliates ? "Yes" : "No"} |`
     );
+  }
+
+  if (report.license_key_migration_risks?.applicable) {
+    const lr = report.license_key_migration_risks;
+    lines.push(
+      ``,
+      `## License-Key Migration Hardening (Severity: ${lr.severity})`,
+      ...lr.checks.map((c) => `- **[${c.severity}] ${c.title}:** ${c.remediation}`)
+    );
+    if (lr.hardcodedEndpointHits.length > 0) {
+      lines.push(
+        ``,
+        `### Hardcoded \`api.lemonsqueezy.com/v1/licenses/*\` Hits (${lr.hardcodedEndpointHits.length})`,
+        ...lr.hardcodedEndpointHits.map((h) => `- \`${h.file}:${h.line}\` — \`${h.matches.join(", ")}\``)
+      );
+    }
   }
 
   lines.push(

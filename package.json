@@ -1,6 +1,6 @@
 {
   "name": "ls-migrate-check",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Free CLI analyzer for Lemon Squeezy exports (Mar 31, 2027 shutdown) — calculates at-risk PayPal MRR, expiring cards, Stripe Managed Payments 37-country eligibility, and true annual MoR fees across Polar, Creem, Dodo, Paddle & Stripe.",
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "cli/",
     "sample-ls-export.csv",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

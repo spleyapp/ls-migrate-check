@@ -36,6 +36,7 @@ npx -y github:spleyapp/ls-migrate-check ./subscriptions.csv --json
 - **Cards Expiring Within 90 Days** so you can prevent involuntary cutover failures.
 - **Stripe Managed Payments 37-Country Eligibility** for both your merchant registration country and your buyer base.
 - **True Annual Net-Margin Fee Comparison** across **Creem.io**, **Dodo Payments**, **Polar.sh**, **Paddle Billing**, **Stripe Managed Payments** (highlighting Year-2 rate jumps), and **Gumroad**.
+- **License-Key Migration Hardening (New in `v1.1.0`):** Use `--scan-code=./your-app` to detect hardcoded `api.lemonsqueezy.com/v1/licenses/*` calls in desktop/CLI/WordPress code, catch the `disabled`/`expired` key export revocation trap, plan a shipped-binary update window with explicit fail-open/grace policy, and preserve existing customer key strings verbatim. *(Informed by DEV.to community discussion — credit: **Arthur / Keyharbor**.)*
 
 ## Need the Complete Zero-Downtime Cutover Code?
 

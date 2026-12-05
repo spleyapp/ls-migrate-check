@@ -30,6 +30,8 @@ ${C.bold}OPTIONS:${C.reset}
   --demo                        Run on bundled realistic 50-row SaaS export (~$14k MRR)
   --merchant-country=<ISO2>     Your business registration country (default: US, e.g. UA, IN, BR, DE, PL)
   --features=<list>             Comma-separated needed features: licenses,affiliates,files
+  --scan-code=<dir>             Scan local desktop/CLI/WP codebase for hardcoded api.lemonsqueezy.com/v1/licenses/* calls
+  --shipped-binaries            Flag that customers run installed binaries/plugins needing an update window + grace policy
   --json                        Output machine-readable JSON
   --markdown                    Output clean Markdown audit report
   --out=<file>                  Write JSON/Markdown output to a file
@@ -47,6 +49,8 @@ function parseArgs(argv) {
     demo: false,
     merchantCountry: "US",
     features: new Set(),
+    scanCodeDir: "",
+    hasShippedBinaries: false,
     json: false,
     markdown: false,
     out: null,
@@ -64,7 +68,10 @@ function parseArgs(argv) {
       for (const f of (arg.split("=")[1] || "").split(",")) {
         if (f.trim()) opts.features.add(f.trim().toLowerCase());
       }
-    } else if (arg.startsWith("--out=")) opts.out = arg.split("=")[1];
+    } else if (arg.startsWith("--scan-code=")) opts.scanCodeDir = arg.split("=")[1] || "";
+    else if (arg.startsWith("--scan-dir=")) opts.scanCodeDir = arg.split("=")[1] || "";
+    else if (arg === "--shipped-binaries") opts.hasShippedBinaries = true;
+    else if (arg.startsWith("--out=")) opts.out = arg.split("=")[1];
     else if (!arg.startsWith("-") && !opts.file) opts.file = arg;
   }
   return opts;
@@ -82,7 +89,7 @@ function printPrettyTerminal(report) {
 
   console.log("");
   console.log(`${C.bold}${C.cyan}╔══════════════════════════════════════════════════════════════════════╗${C.reset}`);
-  console.log(`${C.bold}${C.cyan}║  MoRSwitch :: Lemon Squeezy Shutdown Migration Risk Audit (v1.0)    ║${C.reset}`);
+  console.log(`${C.bold}${C.cyan}║  MoRSwitch :: Lemon Squeezy Shutdown Migration Risk Audit (v1.1)    ║${C.reset}`);
   console.log(`${C.bold}${C.cyan}╚══════════════════════════════════════════════════════════════════════╝${C.reset}`);
   console.log(
     `  ${C.yellow}Hard Shutdown:${C.reset} ${C.bold}${m.hardShutdownDate}${C.reset} (${m.daysUntilShutdown}d left)  |  ${C.yellow}Recommended Kickoff:${C.reset} ${m.recommendedStartDate} (${m.daysUntilRecommendedStart}d)`
@@ -135,6 +142,22 @@ function printPrettyTerminal(report) {
     console.log("");
   }
 
+  if (report.license_key_migration_risks?.applicable) {
+    const lr = report.license_key_migration_risks;
+    console.log(`${C.bold}3. LICENSE-KEY MIGRATION HARDENING (${C.red}${lr.severity}${C.reset}${C.bold})${C.reset}`);
+    for (const chk of lr.checks) {
+      const col = chk.severity === "CRITICAL" ? C.red : chk.severity === "HIGH" ? C.yellow : C.cyan;
+      console.log(`   ${col}[${chk.severity}]${C.reset} ${C.bold}${chk.title}${C.reset}`);
+      console.log(`          ${C.dim}${chk.remediation}${C.reset}`);
+    }
+    if (lr.hardcodedEndpointHits.length > 0) {
+      for (const hit of lr.hardcodedEndpointHits.slice(0, 5)) {
+        console.log(`   ${C.red}  -> ${hit.file}:${hit.line}${C.reset} (${hit.matches.join(", ")})`);
+      }
+    }
+    console.log("");
+  }
+
   console.log(`${C.bold}${C.magenta}▶ WANT TO MIGRATE IN ONE AFTERNOON WITHOUT BREAKING ACTIVE SUBSCRIPTIONS?${C.reset}`);
   console.log(`  • Live Interactive Switchboard (195 countries + full fee math): ${C.cyan}${DEFAULT_SITE_URL}${C.reset}`);
   console.log(`  • ${C.bold}$49 Emergency Billing Migration Kit${C.reset} (dual-cutover TS webhook adapters for LS/Polar/Creem/Dodo/Paddle/Stripe,`);
@@ -164,7 +187,9 @@ function main() {
     merchantCountry: opts.merchantCountry,
     needsLicenses: opts.features.has("licenses") ? true : undefined,
     needsAffiliates: opts.features.has("affiliates") ? true : undefined,
-    needsDigitalFiles: opts.features.has("files") ? true : undefined
+    needsDigitalFiles: opts.features.has("files") ? true : undefined,
+    scanCodeDir: opts.scanCodeDir,
+    hasShippedBinaries: opts.hasShippedBinaries
   });
 
   if (opts.json) {
